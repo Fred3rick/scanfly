@@ -1,7 +1,8 @@
-"""Sorgente sintetica di test: una 'pagina' che si muove e poi si ferma.
+"""Sorgente sintetica per test e selftest: una 'pagina' che si muove e si ferma.
 
-Serve a collaudare l'intera pipeline (rilevamento -> stabilita' -> scatto ->
-raddrizzamento -> enhancement) senza una fotocamera fisica collegata.
+Non e' selezionabile dall'utente: serve a collaudare l'intera pipeline
+(rilevamento -> stabilita' -> scatto -> raddrizzamento -> enhancement) senza un
+telefono collegato, anche dentro il bundle impacchettato (selftest).
 """
 from __future__ import annotations
 

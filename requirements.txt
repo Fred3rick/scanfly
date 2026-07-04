@@ -1,19 +1,16 @@
-# --- Nucleo (Fasi 0-4) ---
+# --- Nucleo ---
 numpy>=2,<3
 opencv-python-headless>=4.9      # niente GUI di OpenCV: l'interfaccia e' PySide6
 PySide6>=6.6
 pillow>=10                       # export PNG/JPEG/TIFF/WebP/BMP
 pymupdf>=1.24                    # PDF multipagina + layer di testo
 
-# --- Nomi reali delle fotocamere (macOS) ---
-pyobjc-framework-AVFoundation>=10 ; sys_platform == "darwin"
-
-# --- Sorgente telefono / WebRTC (Fase 5) ---
+# --- Sorgente telefono / WebRTC ---
 aiohttp>=3.9
 aiortc>=1.6
 av>=11
 segno>=1.6                       # QR code
 cryptography>=42                 # certificato self-signed HTTPS
 
-# --- Impacchettamento portable (Fase 8) ---
+# --- Impacchettamento portable ---
 pyinstaller>=6.3

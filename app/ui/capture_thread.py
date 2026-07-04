@@ -9,13 +9,15 @@ import time
 
 from PySide6.QtCore import QMutex, QThread, Signal
 
+from app.pipeline.events import STEP_REQUEST, StepEvent
 from app.pipeline.scanner import ScanPipeline
 from app.sources.base import CameraSource
 
 
 class CaptureWorker(QThread):
     frame_ready = Signal(object, object)               # (frame_bgr, overlay: dict)
-    pages_captured = Signal(object, bool, float, bool)  # (list[bgr], sharp, sharpness, is_auto)
+    pages_captured = Signal(object, bool)              # (CaptureResult, is_auto)
+    processing_step = Signal(object)                   # StepEvent di avanzamento elaborazione
     opened = Signal(object)                            # sorgente aperta con successo
     error = Signal(str)
 
@@ -59,8 +61,10 @@ class CaptureWorker(QThread):
             # Scatto spontaneo dalla sorgente (es. pulsante "Scatta" sul telefono).
             pending = self.source.pop_pending_still()
             if pending is not None:
-                result = self.pipeline.capture(pending, book_mode=self._book)
-                self.pages_captured.emit(result.images, result.sharp, result.sharpness, False)
+                result = self.pipeline.capture(
+                    pending, book_mode=self._book, on_step=self.processing_step.emit
+                )
+                self.pages_captured.emit(result, False)
 
             frame = self.source.read()
             if frame is None:
@@ -80,11 +84,15 @@ class CaptureWorker(QThread):
 
             manual = self._take_manual()
             if manual or (self._auto and state.should_capture):
+                # Con la sorgente telefono lo scatto ha latenza: avvisa subito la UI.
+                self.processing_step.emit(StepEvent(STEP_REQUEST))
                 still = self.source.capture_still()
                 if still is not None:
-                    result = self.pipeline.capture(still, book_mode=self._book)
+                    result = self.pipeline.capture(
+                        still, book_mode=self._book, on_step=self.processing_step.emit
+                    )
                     # is_auto=False per lo scatto manuale: non va scartato per nitidezza.
-                    self.pages_captured.emit(result.images, result.sharp, result.sharpness, not manual)
+                    self.pages_captured.emit(result, not manual)
             self.msleep(8)
 
         self.source.close()

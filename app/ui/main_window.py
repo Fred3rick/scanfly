@@ -1,24 +1,28 @@
-"""Finestra principale: anteprima, controlli, sessione ed export."""
+"""Finestra principale: collegamento telefono, anteprima, sessione ed export."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 
-from PySide6.QtCore import QSize, Qt
+import cv2
+
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -27,14 +31,14 @@ from PySide6.QtWidgets import (
 from app.config.settings import Settings
 from app.export import images as export_images
 from app.export import pdf as export_pdf
-from app.pipeline.scanner import ScanPipeline
+from app.pipeline.scanner import ScanPipeline, reprocess
 from app.session.document import ScanSession
-from app.sources import discovery
-from app.sources.synthetic import SyntheticSource
-from app.sources.webcam import WebcamSource
+from app.sources.base import CameraSource
 from app.ui.capture_thread import CaptureWorker
+from app.ui.connect_panel import ConnectPanel
 from app.ui.imageutil import bgr_to_thumbnail
 from app.ui.preview_widget import PreviewWidget
+from app.ui.steps_widget import ProcessingStepsWidget
 
 # Etichetta mostrata -> modalita' di enhancement interna
 _ENHANCE_CHOICES = [
@@ -43,41 +47,38 @@ _ENHANCE_CHOICES = [
     ("Bianco e nero", "blackwhite"),
     ("Originale", "original"),
 ]
+
+
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, source_factory: Callable[[], CameraSource] | None = None):
         super().__init__()
-        self.setWindowTitle("Scansionatore")
+        self.setWindowTitle("Scanfly")
         self.resize(1080, 720)
 
         self.settings = Settings.load()
         self.session = ScanSession()
         self.pipeline: ScanPipeline | None = None
         self.worker: CaptureWorker | None = None
-        self._qr_dialog = None
+        # Factory della sorgente: di default il telefono; i test passano la sintetica.
+        self._source_factory = source_factory or self._phone_source
+        self._live = False        # True dal primo frame video ricevuto
+        self._user_on_qr = False  # l'utente ha richiesto di rivedere il QR
 
         self._build_ui()
-        self.statusBar().showMessage("Pronto. Scegli una sorgente e premi Collega.")
+        self.statusBar().showMessage("Avvio del server per il telefono…")
+        # La finestra appare subito; il server parte al giro successivo dell'event loop.
+        QTimer.singleShot(0, self._start_worker)
+
+    def _phone_source(self) -> CameraSource:
+        # Import pigro: aiortc/av si caricano solo all'avvio vero.
+        from app.sources.phone_webrtc import PhoneSource
+
+        return PhoneSource(port=self.settings.phone_port)
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
         self.preview = PreviewWidget()
-
-        self.source_combo = QComboBox()
-        self.source_combo.setMinimumWidth(220)
-        self._populate_sources()
-
-        self.refresh_btn = QToolButton()
-        self.refresh_btn.setText("⟳")
-        self.refresh_btn.setToolTip("Aggiorna l'elenco delle sorgenti")
-        self.refresh_btn.clicked.connect(self._populate_sources)
-
-        self.rename_btn = QToolButton()
-        self.rename_btn.setText("✎")
-        self.rename_btn.setToolTip("Rinomina la sorgente selezionata")
-        self.rename_btn.clicked.connect(self._rename_source)
-
-        self.connect_btn = QPushButton("Collega")
-        self.connect_btn.clicked.connect(self._toggle_connection)
+        self.connect_panel = ConnectPanel()
 
         self.auto_check = QCheckBox("Scatto automatico")
         self.auto_check.setChecked(self.settings.auto_capture)
@@ -99,13 +100,13 @@ class MainWindow(QMainWindow):
         self.enhance_combo.setCurrentIndex(idx)
         self.enhance_combo.currentIndexChanged.connect(self._on_enhance_changed)
 
+        self.qr_btn = QToolButton()
+        self.qr_btn.setText("QR")
+        self.qr_btn.setCheckable(True)
+        self.qr_btn.setToolTip("Mostra di nuovo il QR per collegare il telefono")
+        self.qr_btn.toggled.connect(self._on_qr_toggled)
+
         controls = QHBoxLayout()
-        controls.addWidget(QLabel("Sorgente:"))
-        controls.addWidget(self.source_combo)
-        controls.addWidget(self.refresh_btn)
-        controls.addWidget(self.rename_btn)
-        controls.addWidget(self.connect_btn)
-        controls.addSpacing(16)
         controls.addWidget(self.auto_check)
         controls.addWidget(self.book_check)
         controls.addWidget(self.capture_btn)
@@ -113,11 +114,21 @@ class MainWindow(QMainWindow):
         controls.addWidget(QLabel("Resa:"))
         controls.addWidget(self.enhance_combo)
         controls.addStretch(1)
+        controls.addWidget(self.qr_btn)
+
+        # Centro: pannello QR finche' il telefono non trasmette, poi anteprima live.
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.connect_panel)  # pagina 0
+        self.stack.addWidget(self.preview)        # pagina 1
+
+        # Timeline dei passaggi di elaborazione dello scatto.
+        self.steps = ProcessingStepsWidget()
 
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.addLayout(controls)
-        layout.addWidget(self.preview, 1)
+        layout.addWidget(self.stack, 1)
+        layout.addWidget(self.steps)
         self.setCentralWidget(central)
 
         self._build_side_panel()
@@ -137,6 +148,7 @@ class MainWindow(QMainWindow):
 
         self.thumbs = QListWidget()
         self.thumbs.setIconSize(QSize(120, 160))
+        self.thumbs.itemDoubleClicked.connect(lambda _item: self._edit_borders())
         v.addWidget(self.thumbs, 1)
 
         row = QHBoxLayout()
@@ -148,6 +160,13 @@ class MainWindow(QMainWindow):
         row.addWidget(self.delete_btn)
         v.addLayout(row)
 
+        self.edit_borders_btn = QPushButton("Modifica bordi…")
+        self.edit_borders_btn.setToolTip(
+            "Correggi a mano il ritaglio e il raddrizzamento della pagina selezionata (anche doppio clic)"
+        )
+        self.edit_borders_btn.clicked.connect(self._edit_borders)
+        v.addWidget(self.edit_borders_btn)
+
         self.save_pdf_btn = QPushButton("Salva PDF…")
         self.save_pdf_btn.clicked.connect(self._save_pdf)
         self.save_img_btn = QPushButton("Salva immagini…")
@@ -158,148 +177,106 @@ class MainWindow(QMainWindow):
         dock.setWidget(panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
-    # -------------------------------------------------------------- sorgente
-    def _display_name(self, device) -> str:
-        """Soprannome scelto dall'utente, altrimenti il nome reale del dispositivo."""
-        return self.settings.source_names.get(device.key, device.name)
-
-    def _populate_sources(self) -> None:
-        """(Ri)costruisce il menu sorgente dai dispositivi attualmente collegati."""
-        current = self.source_combo.currentData()
-        wanted_key = current.key if current is not None else (self.settings.last_source_key or None)
-
-        self.source_combo.blockSignals(True)
-        self.source_combo.clear()
-        for dev in discovery.list_sources():
-            self.source_combo.addItem(self._display_name(dev), dev)
-            i = self.source_combo.count() - 1
-            tip = (
-                f"{dev.name} · indice {dev.index}"
-                if dev.kind == "webcam"
-                else "Pagina finta per provare senza fotocamera"
-            )
-            self.source_combo.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
-        # Ripristina la selezione precedente se il dispositivo e' ancora presente.
-        if wanted_key is not None:
-            for i in range(self.source_combo.count()):
-                if self.source_combo.itemData(i).key == wanted_key:
-                    self.source_combo.setCurrentIndex(i)
-                    break
-        self.source_combo.blockSignals(False)
-
-    def _rename_source(self) -> None:
-        dev = self.source_combo.currentData()
-        if dev is None:
-            return
-        text, ok = QInputDialog.getText(
-            self, "Rinomina sorgente", f"Nuovo nome per «{dev.name}»:", text=self._display_name(dev)
-        )
-        if not ok:
-            return
-        text = text.strip()
-        if text and text != dev.name:
-            self.settings.source_names[dev.key] = text
-        else:  # nome vuoto o uguale al reale -> torna al nome di default
-            self.settings.source_names.pop(dev.key, None)
-        self.settings.save()
-        self._populate_sources()
-
-    def _current_source(self):
-        dev = self.source_combo.currentData()
-        if dev is None or dev.kind == "synthetic":
-            return SyntheticSource()
-        self.settings.last_source_key = dev.key
-        if dev.kind == "phone":
-            # Import pigro: aiortc/av si caricano solo se serve davvero.
-            from app.sources.phone_webrtc import PhoneSource
-
-            return PhoneSource(port=self.settings.phone_port)
-        return WebcamSource(index=dev.index, width=1920, height=1080, name=self._display_name(dev))
-
-    def _toggle_connection(self) -> None:
-        if self.worker is not None:
-            self._disconnect_source()
-        else:
-            self._connect_source()
-
-    def _connect_source(self) -> None:
+    # ---------------------------------------------------------------- worker
+    def _start_worker(self) -> None:
         # Aggiorna le impostazioni dalla UI prima di costruire la pipeline.
         self.settings.enhance_mode = self.enhance_combo.currentData()
         self.settings.auto_capture = self.auto_check.isChecked()
         self.settings.book_mode = self.book_check.isChecked()
 
-        source = self._current_source()
+        source = self._source_factory()
         self.pipeline = ScanPipeline(self.settings)
         self.worker = CaptureWorker(source, self.pipeline)
         self.worker.frame_ready.connect(self._on_frame_ready)
         self.worker.pages_captured.connect(self._on_pages_captured)
+        self.worker.processing_step.connect(self.steps.enqueue)
         self.worker.opened.connect(self._on_source_opened)
         self.worker.error.connect(self._on_error)
         self.worker.start()
 
-        self.connect_btn.setText("Scollega")
-        self.capture_btn.setEnabled(True)
-        self.source_combo.setEnabled(False)
-        self.statusBar().showMessage("Collegato. Inquadra un documento.")
-
-    def _disconnect_source(self) -> None:
-        if self._qr_dialog is not None:
-            self._qr_dialog.close()
-            self._qr_dialog = None
+    def _stop_worker(self) -> None:
         if self.worker is not None:
             self.worker.stop()
             self.worker = None
         self.pipeline = None
-        self.preview.clear()
-        self.connect_btn.setText("Collega")
+        self._live = False
         self.capture_btn.setEnabled(False)
-        self.source_combo.setEnabled(True)
-        self.statusBar().showMessage("Scollegato.")
+        self.preview.clear()
+        self.steps.reset()
+        self.stack.setCurrentWidget(self.connect_panel)
 
     # --------------------------------------------------------------- segnali
+    def _on_source_opened(self, source) -> None:
+        self.capture_btn.setEnabled(True)
+        url = getattr(source, "url", None)
+        if url:
+            self.connect_panel.set_url(url)
+            self.statusBar().showMessage(f"Apri questo indirizzo sul telefono: {url}")
+        else:
+            self.statusBar().showMessage("Sorgente pronta.")
+
     def _on_frame_ready(self, frame, overlay) -> None:
         self.preview.set_frame(frame, overlay)
+        if not self._live:
+            self._live = True
+            self.statusBar().showMessage("Telefono collegato. Inquadra un documento.")
+        if not self._user_on_qr:
+            self.stack.setCurrentWidget(self.preview)
 
-    def _on_source_opened(self, source) -> None:
-        # La sorgente telefono espone un URL: mostra QR + indirizzo per collegarsi.
-        url = getattr(source, "url", None)
-        if not url:
-            return
-        from app.ui.qr_dialog import PhoneQrDialog
+    def _on_qr_toggled(self, checked: bool) -> None:
+        self._user_on_qr = checked
+        if checked:
+            self.stack.setCurrentWidget(self.connect_panel)
+        elif self._live:
+            self.stack.setCurrentWidget(self.preview)
 
-        self._qr_dialog = PhoneQrDialog(self, url)
-        self._qr_dialog.show()
-        self.statusBar().showMessage(f"Apri questo indirizzo sul telefono: {url}")
-
-    def _on_pages_captured(self, images, sharp: bool, score: float, is_auto: bool) -> None:
-        if is_auto and not sharp:
+    def _on_pages_captured(self, result, is_auto: bool) -> None:
+        if is_auto and not result.sharp:
             # Scatto automatico mosso: scarta e riprova.
-            self.statusBar().showMessage(f"Scatto mosso (nitidezza {score:.0f}), riprovo…")
+            self.steps.finish(False, "Scatto mosso — scartato")
+            self.statusBar().showMessage(f"Scatto mosso (nitidezza {result.sharpness:.0f}), riprovo…")
             if self.pipeline is not None:
                 self.pipeline.reset()
             return
 
-        for image in images:
-            page = self.session.add(image)
+        is_book = len(result.images) > 1
+        for half, image in enumerate(result.images):
+            page = self.session.add(
+                image,
+                source=result.source,
+                quad=result.quad,
+                book_half=half if is_book else -1,
+            )
             item = QListWidgetItem(QIcon(bgr_to_thumbnail(page.image)), f"Pagina {len(self.session)}")
             self.thumbs.addItem(item)
             self.thumbs.setCurrentItem(item)
         self.count_label.setText(f"Pagine: {len(self.session)}")
         QApplication.beep()
-        added = f"{len(images)} pagine acquisite" if len(images) > 1 else "Pagina acquisita"
+        added = f"{len(result.images)} pagine acquisite" if is_book else "Pagina acquisita"
+        self.steps.finish(True, f"{added} — totale {len(self.session)}")
         msg = f"{added} (totale {len(self.session)})."
-        if not sharp:
-            msg += f" Nitidezza bassa: {score:.0f}."
+        if not result.sharp:
+            msg += f" Nitidezza bassa: {result.sharpness:.0f}."
         self.statusBar().showMessage(msg)
+
+    def _on_error(self, message: str) -> None:
+        self._stop_worker()
+        self.connect_panel.set_status("Server non avviato.")
+        retry = QMessageBox.warning(
+            self,
+            "Errore sorgente",
+            f"{message}\n\nRiprovare ad avviare il server?",
+            QMessageBox.StandardButton.Retry | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Retry,
+        )
+        if retry == QMessageBox.StandardButton.Retry:
+            self.connect_panel.set_status("Avvio del server…")
+            self._start_worker()
 
     def _on_book_toggled(self, on: bool) -> None:
         self.settings.book_mode = on
         if self.worker is not None:
             self.worker.set_book(on)
-
-    def _on_error(self, message: str) -> None:
-        QMessageBox.warning(self, "Errore sorgente", message)
-        self._disconnect_source()
 
     def _on_auto_toggled(self, on: bool) -> None:
         self.settings.auto_capture = on
@@ -333,6 +310,50 @@ class MainWindow(QMainWindow):
         for j in range(self.thumbs.count()):
             self.thumbs.item(j).setText(f"Pagina {j + 1}")
         self.count_label.setText(f"Pagine: {len(self.session)}")
+
+    def _edit_borders(self) -> None:
+        """Correzione manuale di ritaglio e raddrizzamento della pagina selezionata."""
+        i = self._selected_index()
+        if i < 0:
+            return
+        page = self.session.pages[i]
+        if page.source is None:
+            QMessageBox.information(
+                self, "Modifica bordi", "Per questa pagina lo scatto originale non è disponibile."
+            )
+            return
+
+        from app.pipeline.detector import DocumentDetector
+        from app.ui.quad_editor import QuadEditorDialog
+
+        detector = DocumentDetector(min_area_ratio=self.settings.min_area_ratio)
+
+        def detect(img):
+            detection = detector.detect(img)
+            return detection.quad if detection.found else None
+
+        book = page.book_half >= 0
+        dialog = QuadEditorDialog(self, page.source, page.quad, detect=detect, book_mode=book)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        quad = dialog.result_quad()
+        images = reprocess(page.source, quad, self.settings.enhance_mode, book_mode=book)
+
+        # In modalita' libro il quad vive sulla doppia pagina: aggiorna entrambe le meta'.
+        if book:
+            targets = [(j, p) for j, p in enumerate(self.session.pages) if p.source is page.source]
+        else:
+            targets = [(i, page)]
+        for j, p in targets:
+            new_image = images[p.book_half] if book and p.book_half < len(images) else images[0]
+            for _ in range(p.rotation % 4):
+                new_image = cv2.rotate(new_image, cv2.ROTATE_90_CLOCKWISE)
+            p.image = new_image
+            p.quad = quad
+            self.thumbs.item(j).setIcon(QIcon(bgr_to_thumbnail(p.image)))
+        updated = "entrambe le pagine della doppia" if book and len(targets) > 1 else f"pagina {i + 1}"
+        self.statusBar().showMessage(f"Bordi aggiornati: {updated}.")
 
     # --------------------------------------------------------------- export
     def _ensure_pages(self) -> bool:

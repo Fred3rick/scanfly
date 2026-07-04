@@ -46,7 +46,7 @@ class PreviewWidget(QWidget):
 
         if self._qimg is None:
             painter.setPen(QColor(170, 170, 170))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Nessuna sorgente collegata")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "In attesa del video dal telefono…")
             return
 
         area = self.rect()

@@ -17,16 +17,6 @@ for pkg in [
     binaries += b
     hiddenimports += h
 
-# Framework PyObjC usati per i nomi delle fotocamere (macOS).
-for pkg in ["objc", "Foundation", "AVFoundation", "CoreMedia", "Quartz", "CoreFoundation"]:
-    try:
-        d, b, h = collect_all(pkg)
-        datas += d
-        binaries += b
-        hiddenimports += h
-    except Exception:
-        pass
-
 hiddenimports += collect_submodules("app")
 
 a = Analysis(
@@ -42,16 +32,15 @@ pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True,
-    name="Scansionatore", console=False,
+    name="Scanfly", console=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="Scansionatore")
+coll = COLLECT(exe, a.binaries, a.datas, name="Scanfly")
 
 app = BUNDLE(
     coll,
-    name="Scansionatore.app",
-    bundle_identifier="com.federicogiurdanella.scansionatore",
+    name="Scanfly.app",
+    bundle_identifier="com.federicogiurdanella.scanfly",
     info_plist={
-        "NSCameraUsageDescription": "Serve per scansionare documenti e libri dalla fotocamera.",
         "NSLocalNetworkUsageDescription": "Serve per ricevere il video dal telefono sulla rete Wi-Fi locale.",
         "NSBonjourServices": ["_http._tcp"],
         "NSHighResolutionCapable": True,

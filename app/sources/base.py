@@ -1,8 +1,7 @@
 """Interfaccia comune delle sorgenti fotocamera.
 
-Ogni sorgente (webcam, telefono via WebRTC, reflex via gphoto2, sintetica di
-test) espone lo stesso contratto, cosi' la pipeline non sa da dove arrivano i
-frame.
+Ogni sorgente (telefono via WebRTC, sintetica per i test) espone lo stesso
+contratto, cosi' la pipeline non sa da dove arrivano i frame.
 """
 from __future__ import annotations
 

@@ -23,6 +23,7 @@ import numpy as np
 from aiohttp import web
 from aiortc import RTCPeerConnection, RTCSessionDescription
 
+from app.config.settings import config_dir
 from app.net.tls import ensure_self_signed_cert, lan_ip
 from app.sources.base import CameraSource
 
@@ -33,7 +34,7 @@ _PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Scansionatore — Telefono</title>
+<title>Scanfly — Telefono</title>
 <style>
   :root { color-scheme: dark; }
   body { margin:0; background:#111; color:#eee; font-family:-apple-system,system-ui,sans-serif;
@@ -124,7 +125,7 @@ class PhoneSource(CameraSource):
         self.name = "Telefono (browser)"
         self.host = host
         self.port = port
-        self.cert_dir = Path(cert_dir) if cert_dir else Path.home() / ".config" / "scansionatore" / "certs"
+        self.cert_dir = Path(cert_dir) if cert_dir else config_dir() / "certs"
         self.url: str | None = None
 
         self._latest: np.ndarray | None = None      # ultimo frame video (anteprima)

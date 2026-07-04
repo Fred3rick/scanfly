@@ -20,7 +20,13 @@
       "Bash(./.venv/bin/pyinstaller --noconfirm --clean packaging/scansionatore.spec)",
       "Bash(echo \"EXIT_CODE: $?\")",
       "Read(//tmp/**)",
-      "Bash(./.venv/bin/python \"/private/tmp/claude-501/-Users-federicogiurdanella-Desktop-scansionatore/a5f71f51-501e-4f89-9368-4513d3c994e1/scratchpad/drive_phone_photo.py\")"
+      "Bash(./.venv/bin/python \"/private/tmp/claude-501/-Users-federicogiurdanella-Desktop-scansionatore/a5f71f51-501e-4f89-9368-4513d3c994e1/scratchpad/drive_phone_photo.py\")",
+      "Bash(gh --version)",
+      "Bash(gh auth *)",
+      "Bash(gh repo *)",
+      "Bash(git ls-remote *)",
+      "Bash(awk '{print $2}')",
+      "Bash(xargs -I{} sh -c 'test -f \"{}\" && grep -lIE \"BEGIN \\(RSA |EC \\)?PRIVATE KEY|api[_-]?key|secret|password\" \"{}\" 2>/dev/null')"
     ]
   }
 }

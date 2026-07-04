@@ -6,21 +6,17 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
-def _config_dir() -> Path:
-    d = Path.home() / ".config" / "scansionatore"
+def config_dir() -> Path:
+    """Cartella di configurazione dell'app (settings, certificati)."""
+    d = Path.home() / ".config" / "scanfly"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 @dataclass
 class Settings:
-    # Sorgente
-    source_kind: str = "webcam"  # 'webcam' | 'synthetic' | 'phone'
-    webcam_index: int = 0
-    last_source_key: str = ""  # ultima sorgente scelta (per riselezionarla)
-    # Soprannomi personalizzati: chiave stabile del dispositivo -> nome scelto dall'utente
-    source_names: dict = field(default_factory=dict)
-    phone_port: int = 8443  # porta del server per la sorgente telefono
+    # Sorgente telefono
+    phone_port: int = 8443  # porta del server a cui si collega il telefono
 
     # Rilevamento / auto-scatto
     auto_capture: bool = True
@@ -40,7 +36,7 @@ class Settings:
     # --- persistenza ---
     @classmethod
     def path(cls) -> Path:
-        return _config_dir() / "settings.json"
+        return config_dir() / "settings.json"
 
     @classmethod
     def load(cls) -> "Settings":

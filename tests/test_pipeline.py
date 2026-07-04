@@ -53,7 +53,17 @@ def test_mainwindow_smoke():
     from app.ui.main_window import MainWindow
 
     app = QApplication.instance() or QApplication([])
-    window = MainWindow()
+    window = MainWindow(source_factory=lambda: SyntheticSource(settle_seconds=0.2))
     window.show()
-    app.processEvents()
+    # All'avvio si vede il pannello di collegamento (QR).
+    assert window.stack.currentWidget() is window.connect_panel
+
+    # Aspetta che il worker parta e arrivi il primo frame -> anteprima live.
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 5.0 and window.stack.currentWidget() is not window.preview:
+        app.processEvents()
+        time.sleep(0.02)
+    assert window.stack.currentWidget() is window.preview
+
     window.close()
+    app.processEvents()

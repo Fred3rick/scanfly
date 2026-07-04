@@ -39,7 +39,7 @@ def ensure_self_signed_cert(cert_dir: str | Path) -> tuple[Path, Path]:
         return cert_path, key_path
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Scansionatore")])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Scanfly")])
     now = datetime.datetime.now(datetime.timezone.utc)
 
     alt_names = [x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
