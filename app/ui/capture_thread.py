@@ -1,0 +1,82 @@
+"""Thread di acquisizione: legge i frame, esegue la pipeline, emette segnali.
+
+Tiene l'elaborazione pesante fuori dal thread dell'interfaccia, cosi' la GUI
+resta reattiva.
+"""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QMutex, QThread, Signal
+
+from app.pipeline.scanner import ScanPipeline
+from app.sources.base import CameraSource
+
+
+class CaptureWorker(QThread):
+    frame_ready = Signal(object, object)              # (frame_bgr, overlay: dict)
+    page_captured = Signal(object, bool, float, bool)  # (final_bgr, sharp, sharpness, is_auto)
+    error = Signal(str)
+
+    def __init__(self, source: CameraSource, pipeline: ScanPipeline):
+        super().__init__()
+        self.source = source
+        self.pipeline = pipeline
+        self._stop = False
+        self._auto = pipeline.settings.auto_capture
+        self._manual_request = False
+        self._mutex = QMutex()
+
+    def set_auto(self, on: bool) -> None:
+        self._auto = on
+
+    def request_manual(self) -> None:
+        self._mutex.lock()
+        self._manual_request = True
+        self._mutex.unlock()
+
+    def _take_manual(self) -> bool:
+        self._mutex.lock()
+        v = self._manual_request
+        self._manual_request = False
+        self._mutex.unlock()
+        return v
+
+    def run(self) -> None:
+        try:
+            self.source.open()
+        except Exception as exc:  # noqa: BLE001 - riportiamo il messaggio all'utente
+            self.error.emit(str(exc))
+            return
+
+        while not self._stop:
+            frame = self.source.read()
+            if frame is None:
+                self.msleep(15)
+                continue
+
+            now = time.monotonic()
+            detection, state = self.pipeline.analyze(frame, now)
+            overlay = {
+                "quad": detection.quad if detection.found else None,
+                "state": state.state,
+                "progress": state.progress,
+                "frame_w": frame.shape[1],
+                "frame_h": frame.shape[0],
+            }
+            self.frame_ready.emit(frame, overlay)
+
+            manual = self._take_manual()
+            if manual or (self._auto and state.should_capture):
+                still = self.source.capture_still()
+                if still is not None:
+                    result = self.pipeline.capture(still)
+                    # is_auto=False per lo scatto manuale: non va scartato per nitidezza.
+                    self.page_captured.emit(result.image, result.sharp, result.sharpness, not manual)
+            self.msleep(8)
+
+        self.source.close()
+
+    def stop(self) -> None:
+        self._stop = True
+        self.wait(3000)

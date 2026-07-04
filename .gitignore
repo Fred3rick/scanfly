@@ -1,0 +1,24 @@
+# Ambiente Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Build / packaging
+build/
+dist/
+*.spec.bak
+
+# Output di scansione e file temporanei
+output/
+scans/
+*.log
+
+# Certificati generati per la sorgente telefono (Fase 5)
+certs/
+
+# macOS
+.DS_Store
+
+# Impostazioni utente locali
+config.local.json

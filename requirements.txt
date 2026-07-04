@@ -1,0 +1,22 @@
+# --- Nucleo (Fasi 0-4) ---
+numpy>=2,<3
+opencv-python-headless>=4.9      # niente GUI di OpenCV: l'interfaccia e' PySide6
+PySide6>=6.6
+pillow>=10                       # export PNG/JPEG/TIFF/WebP/BMP
+pymupdf>=1.24                    # PDF multipagina + layer di testo
+
+# --- Sorgente telefono / WebRTC (Fase 5) ---
+# aiohttp>=3.9
+# aiortc>=1.6
+# av>=11
+# segno>=1.6                     # QR code
+# cryptography>=42               # certificato self-signed HTTPS
+
+# --- OCR via Ollama (Fase 7) ---
+# httpx>=0.27
+
+# --- Reflex / tethering (Fase 6, solo macOS/Linux) ---
+# gphoto2>=2.3
+
+# --- Impacchettamento portable (Fase 8) ---
+# pyinstaller>=6.3
