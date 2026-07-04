@@ -20,6 +20,7 @@ class Settings:
     last_source_key: str = ""  # ultima sorgente scelta (per riselezionarla)
     # Soprannomi personalizzati: chiave stabile del dispositivo -> nome scelto dall'utente
     source_names: dict = field(default_factory=dict)
+    phone_port: int = 8443  # porta del server per la sorgente telefono
 
     # Rilevamento / auto-scatto
     auto_capture: bool = True
@@ -31,11 +32,6 @@ class Settings:
     blur_threshold: float = 60.0
     enhance_mode: str = "auto"  # vedi app.pipeline.enhance.MODES
     book_mode: bool = False     # divide la doppia pagina del libro in due
-
-    # OCR (Fase 7)
-    ocr_enabled: bool = False
-    ollama_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.2-vision"
 
     # Export
     output_dir: str = field(default_factory=lambda: str(Path.home() / "Scansioni"))

@@ -53,6 +53,7 @@ class MainWindow(QMainWindow):
         self.session = ScanSession()
         self.pipeline: ScanPipeline | None = None
         self.worker: CaptureWorker | None = None
+        self._qr_dialog = None
 
         self._build_ui()
         self.statusBar().showMessage("Pronto. Scegli una sorgente e premi Collega.")
@@ -208,6 +209,11 @@ class MainWindow(QMainWindow):
         if dev is None or dev.kind == "synthetic":
             return SyntheticSource()
         self.settings.last_source_key = dev.key
+        if dev.kind == "phone":
+            # Import pigro: aiortc/av si caricano solo se serve davvero.
+            from app.sources.phone_webrtc import PhoneSource
+
+            return PhoneSource(port=self.settings.phone_port)
         return WebcamSource(index=dev.index, width=1920, height=1080, name=self._display_name(dev))
 
     def _toggle_connection(self) -> None:
@@ -227,6 +233,7 @@ class MainWindow(QMainWindow):
         self.worker = CaptureWorker(source, self.pipeline)
         self.worker.frame_ready.connect(self._on_frame_ready)
         self.worker.pages_captured.connect(self._on_pages_captured)
+        self.worker.opened.connect(self._on_source_opened)
         self.worker.error.connect(self._on_error)
         self.worker.start()
 
@@ -236,6 +243,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Collegato. Inquadra un documento.")
 
     def _disconnect_source(self) -> None:
+        if self._qr_dialog is not None:
+            self._qr_dialog.close()
+            self._qr_dialog = None
         if self.worker is not None:
             self.worker.stop()
             self.worker = None
@@ -249,6 +259,17 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------------- segnali
     def _on_frame_ready(self, frame, overlay) -> None:
         self.preview.set_frame(frame, overlay)
+
+    def _on_source_opened(self, source) -> None:
+        # La sorgente telefono espone un URL: mostra QR + indirizzo per collegarsi.
+        url = getattr(source, "url", None)
+        if not url:
+            return
+        from app.ui.qr_dialog import PhoneQrDialog
+
+        self._qr_dialog = PhoneQrDialog(self, url)
+        self._qr_dialog.show()
+        self.statusBar().showMessage(f"Apri questo indirizzo sul telefono: {url}")
 
     def _on_pages_captured(self, images, sharp: bool, score: float, is_auto: bool) -> None:
         if is_auto and not sharp:

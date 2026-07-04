@@ -57,7 +57,8 @@ def list_camera_devices() -> list[DeviceInfo]:
 
 
 def list_sources() -> list[DeviceInfo]:
-    """Elenco completo mostrato all'utente: fotocamere reali + sorgente di test."""
+    """Elenco completo mostrato all'utente: fotocamere reali + telefono + test."""
     devices = list_camera_devices()
+    devices.append(DeviceInfo(kind="phone", index=0, name="Telefono (browser)", key="phone"))
     devices.append(DeviceInfo(kind="synthetic", index=0, name="Sorgente di test", key="synthetic"))
     return devices

@@ -14,7 +14,8 @@
       "Bash(./.venv/bin/python -c \"import aiohttp, aiortc, av, segno, cryptography, httpx; import AVFoundation; print\\('import OK:', aiortc.__version__, 'av', av.__version__\\)\")",
       "Bash(cd *)",
       "Bash(git add *)",
-      "Bash(git commit -q -m ' *)"
+      "Bash(git commit -q -m ' *)",
+      "Bash(./.venv/bin/python \"/private/tmp/claude-501/-Users-federicogiurdanella-Desktop-scansionatore/a5f71f51-501e-4f89-9368-4513d3c994e1/scratchpad/drive_phone.py\")"
     ]
   }
 }

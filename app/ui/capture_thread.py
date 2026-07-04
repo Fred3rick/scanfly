@@ -16,6 +16,7 @@ from app.sources.base import CameraSource
 class CaptureWorker(QThread):
     frame_ready = Signal(object, object)               # (frame_bgr, overlay: dict)
     pages_captured = Signal(object, bool, float, bool)  # (list[bgr], sharp, sharpness, is_auto)
+    opened = Signal(object)                            # sorgente aperta con successo
     error = Signal(str)
 
     def __init__(self, source: CameraSource, pipeline: ScanPipeline):
@@ -52,6 +53,7 @@ class CaptureWorker(QThread):
         except Exception as exc:  # noqa: BLE001 - riportiamo il messaggio all'utente
             self.error.emit(str(exc))
             return
+        self.opened.emit(self.source)
 
         while not self._stop:
             frame = self.source.read()

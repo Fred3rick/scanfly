@@ -5,9 +5,10 @@ inquadri, l'app riconosce i bordi in tempo reale, scatta da sola quando la
 pagina è ferma, la raddrizza e la pulisce. Esporta in PDF (anche multipagina) e
 in immagini (PNG/JPEG/TIFF/WebP/BMP).
 
-Stato: **Fasi 0–3 (nucleo)** — sorgente webcam/UVC + sorgente di test.
-In arrivo: modalità libro, sorgente telefono (browser/WebRTC), reflex (gphoto2),
-OCR via Ollama, impacchettamento portable. Vedi il piano del progetto.
+Stato: **Fasi 0–5** — nucleo pipeline, enhancement, sessione/export, modalità
+libro, sorgenti con nome reale + rinomina, e sorgente **telefono via browser
+(WebRTC)**. In arrivo: impacchettamento portable (Fase 8).
+(Le funzioni reflex/gphoto2 e OCR/Ollama sono state escluse su richiesta.)
 
 ## Requisiti
 
@@ -40,6 +41,31 @@ concedilo all'app da cui lanci (Terminale, o l'app impacchettata).
    scatta da solo. In alternativa premi **Scatta ora** (o la barra spaziatrice).
 4. Le pagine compaiono nel pannello a destra (ruota/elimina).
 5. **Salva PDF…** o **Salva immagini…** per esportare.
+
+Attiva **Modalità libro** per dividere automaticamente la doppia pagina di un
+libro aperto in due pagine.
+
+## Collegare il telefono (Android/iPhone) via Wi-Fi
+
+1. Metti Mac e telefono sulla **stessa rete Wi-Fi**.
+2. Scegli la sorgente **"Telefono (browser)"** → **Collega**: compare una
+   finestra con **QR code** e indirizzo `https://IP:8443/`.
+3. Sul telefono inquadra il QR (o digita l'indirizzo nel browser).
+4. Accetta l'**avviso di sicurezza** (certificato locale self-signed): su Chrome
+   "Avanzate → Procedi", su Safari "Mostra dettagli → Visita sito".
+5. Premi **"Avvia fotocamera"** e concedi il permesso: il video arriva al Mac e
+   la scansione automatica funziona come con una webcam.
+
+> Nota: la fotocamera del browser richiede HTTPS, per questo il certificato
+> locale. È normale che il telefono avvisi che "non è sicuro": è il tuo Mac.
+
+## Risoluzione problemi
+
+- **Avviso `Class AVF... implemented in both ... libavdevice`** all'avvio della
+  sorgente telefono: OpenCV e PyAV includono ciascuno una copia di ffmpeg. È un
+  avviso noto e in genere innocuo.
+- **La webcam non parte**: concedi il permesso Fotocamera all'app da cui lanci e
+  rilancia.
 
 ## Test
 
