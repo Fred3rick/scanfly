@@ -53,8 +53,14 @@ libro aperto in due pagine.
 3. Sul telefono inquadra il QR (o digita l'indirizzo nel browser).
 4. Accetta l'**avviso di sicurezza** (certificato locale self-signed): su Chrome
    "Avanzate → Procedi", su Safari "Mostra dettagli → Visita sito".
-5. Premi **"Avvia fotocamera"** e concedi il permesso: il video arriva al Mac e
-   la scansione automatica funziona come con una webcam.
+5. Premi **"Avvia fotocamera"** e concedi il permesso.
+
+Il video WebRTC serve solo per l'**anteprima** (mira e rilevamento bordi). Ogni
+**scatto** (automatico a pagina ferma, o "Scatta ora" sul Mac, o "Scatta" sul
+telefono) fa catturare al telefono una **foto ad alta risoluzione** che viene
+inviata al Mac ed elaborata: così la scansione è nitida e adatta all'OCR, non un
+fotogramma video compresso. Su Android usa `ImageCapture` (risoluzione massima
+del sensore); su iPhone/Safari un fotogramma alla risoluzione della fotocamera.
 
 > Nota: la fotocamera del browser richiede HTTPS, per questo il certificato
 > locale. È normale che il telefono avvisi che "non è sicuro": è il tuo Mac.

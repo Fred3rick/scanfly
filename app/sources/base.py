@@ -26,9 +26,14 @@ class CameraSource(ABC):
         """Scatto ad alta risoluzione per la scansione vera.
 
         Di default coincide con l'anteprima; le sorgenti che possono fare uno
-        scatto full-res (telefono, reflex) sovrascrivono questo metodo.
+        scatto full-res (es. telefono) sovrascrivono questo metodo.
         """
         return self.read()
+
+    def pop_pending_still(self) -> np.ndarray | None:
+        """Scatto arrivato spontaneamente dalla sorgente (es. il pulsante sul
+        telefono), da elaborare come scatto manuale. Di default nessuno."""
+        return None
 
     @abstractmethod
     def close(self) -> None:

@@ -56,6 +56,12 @@ class CaptureWorker(QThread):
         self.opened.emit(self.source)
 
         while not self._stop:
+            # Scatto spontaneo dalla sorgente (es. pulsante "Scatta" sul telefono).
+            pending = self.source.pop_pending_still()
+            if pending is not None:
+                result = self.pipeline.capture(pending, book_mode=self._book)
+                self.pages_captured.emit(result.images, result.sharp, result.sharpness, False)
+
             frame = self.source.read()
             if frame is None:
                 self.msleep(15)

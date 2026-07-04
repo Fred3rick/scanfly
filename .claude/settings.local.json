@@ -19,7 +19,8 @@
       "Bash(chmod +x packaging/build_macos.sh run.command)",
       "Bash(./.venv/bin/pyinstaller --noconfirm --clean packaging/scansionatore.spec)",
       "Bash(echo \"EXIT_CODE: $?\")",
-      "Read(//tmp/**)"
+      "Read(//tmp/**)",
+      "Bash(./.venv/bin/python \"/private/tmp/claude-501/-Users-federicogiurdanella-Desktop-scansionatore/a5f71f51-501e-4f89-9368-4513d3c994e1/scratchpad/drive_phone_photo.py\")"
     ]
   }
 }

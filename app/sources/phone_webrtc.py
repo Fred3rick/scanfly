@@ -1,9 +1,15 @@
 """Sorgente telefono via browser (WebRTC), senza installare app sul telefono.
 
-L'app apre un piccolo server HTTPS sulla LAN. Sul telefono si apre l'indirizzo
-(anche via QR code), si concede la fotocamera e il video arriva al Mac in WebRTC.
+Due canali di dati:
+- **video WebRTC** -> anteprima live sul Mac (bassa latenza, per mirare).
+- **foto ad alta risoluzione** -> per la scansione vera. Quando il Mac vuole
+  scattare, invia il comando "capture" sul data channel; il telefono cattura una
+  foto full-res (ImageCapture, o fotogramma canvas su iOS) e la POSTa su /photo.
+  Il Mac la decodifica e la passa alla pipeline. C'e' anche un pulsante manuale
+  sul telefono che invia una foto spontanea (elaborata come scatto manuale).
+
 Il server gira in un thread dedicato con il suo event loop asyncio, mentre Qt
-resta sul thread principale. `read()` espone l'ultimo frame ricevuto.
+resta sul thread principale.
 """
 from __future__ import annotations
 
@@ -12,12 +18,15 @@ import ssl
 import threading
 from pathlib import Path
 
+import cv2
 import numpy as np
 from aiohttp import web
 from aiortc import RTCPeerConnection, RTCSessionDescription
 
 from app.net.tls import ensure_self_signed_cert, lan_ip
 from app.sources.base import CameraSource
+
+_MAX_UPLOAD = 64 * 1024 * 1024  # 64 MB: una foto full-res sta comodamente qui
 
 _PAGE = """<!doctype html>
 <html lang="it">
@@ -33,36 +42,78 @@ _PAGE = """<!doctype html>
   .bar { padding:14px; display:flex; gap:12px; align-items:center; justify-content:center; }
   button { font-size:18px; padding:12px 22px; border:0; border-radius:10px;
            background:#2d8cff; color:#fff; }
+  button.ghost { background:#333; }
   #status { text-align:center; padding:8px; font-size:14px; color:#9ad; }
 </style>
 </head>
 <body>
   <video id="v" autoplay playsinline muted></video>
   <div id="status">Premi «Avvia fotocamera» e inquadra il documento.</div>
-  <div class="bar"><button id="start">Avvia fotocamera</button></div>
+  <div class="bar">
+    <button id="start">Avvia fotocamera</button>
+    <button id="shot" class="ghost" disabled>Scatta</button>
+  </div>
 <script>
+let stream, pc, control;
 const status = (t) => document.getElementById('status').textContent = t;
+
+async function captureStill() {
+  const track = stream.getVideoTracks()[0];
+  // 1) ImageCapture (Chrome/Android): massima risoluzione foto del sensore.
+  if (window.ImageCapture) {
+    try {
+      const ic = new ImageCapture(track);
+      let opts = {};
+      try {
+        const caps = await ic.getPhotoCapabilities();
+        if (caps.imageWidth && caps.imageWidth.max)
+          opts = { imageWidth: caps.imageWidth.max, imageHeight: caps.imageHeight.max };
+      } catch (e) {}
+      return await ic.takePhoto(opts);
+    } catch (e) { /* passa al fallback */ }
+  }
+  // 2) Fallback (iOS/Safari): fotogramma del video alla risoluzione della traccia,
+  //    catturato sul telefono (niente compressione WebRTC) -> molto piu' nitido.
+  const v = document.getElementById('v');
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
+}
+
+async function sendPhoto() {
+  try {
+    status('Scatto in alta risoluzione…');
+    const blob = await captureStill();
+    await fetch('/photo', { method:'POST',
+      headers:{'Content-Type':'application/octet-stream'}, body: blob });
+    status('Foto inviata al Mac. Continua a inquadrare.');
+  } catch (e) { status('Errore scatto: ' + e.message); }
+}
+
 document.getElementById('start').onclick = async () => {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       audio:false,
-      video:{ facingMode:{ideal:'environment'}, width:{ideal:2560}, height:{ideal:1440} }
+      video:{ facingMode:{ideal:'environment'}, width:{ideal:3840}, height:{ideal:2160} }
     });
     document.getElementById('v').srcObject = stream;
-    const pc = new RTCPeerConnection();
+    pc = new RTCPeerConnection();
+    control = pc.createDataChannel('control');
+    control.onmessage = (e) => { if (e.data === 'capture') sendPhoto(); };
     stream.getTracks().forEach(t => pc.addTrack(t, stream));
     pc.oniceconnectionstatechange = () => status('Connessione: ' + pc.iceConnectionState);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    const resp = await fetch('/offer', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({sdp: pc.localDescription.sdp, type: pc.localDescription.type})
-    });
-    const answer = await resp.json();
-    await pc.setRemoteDescription(answer);
-    status('Collegato! Tieni il telefono fermo sul documento.');
+    const resp = await fetch('/offer', { method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({sdp: pc.localDescription.sdp, type: pc.localDescription.type}) });
+    await pc.setRemoteDescription(await resp.json());
+    document.getElementById('shot').disabled = false;
+    status('Collegato! Il Mac scatta da solo a pagina ferma; oppure premi «Scatta».');
   } catch (e) { status('Errore: ' + e.message); }
 };
+document.getElementById('shot').onclick = sendPhoto;
 </script>
 </body>
 </html>"""
@@ -76,8 +127,19 @@ class PhoneSource(CameraSource):
         self.cert_dir = Path(cert_dir) if cert_dir else Path.home() / ".config" / "scansionatore" / "certs"
         self.url: str | None = None
 
-        self._latest: np.ndarray | None = None
+        self._latest: np.ndarray | None = None      # ultimo frame video (anteprima)
         self._lock = threading.Lock()
+
+        # Scatto full-res su richiesta del Mac
+        self._control_channels: set = set()
+        self._awaiting = threading.Event()           # True mentre capture_still attende
+        self._still_ready = threading.Event()
+        self._still_holder: dict = {}
+
+        # Scatti spontanei (pulsante sul telefono)
+        self._pending: list[np.ndarray] = []
+        self._pending_lock = threading.Lock()
+
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._runner: web.AppRunner | None = None
@@ -112,9 +174,10 @@ class PhoneSource(CameraSource):
         loop.close()
 
     async def _start(self, cert: Path, key: Path) -> None:
-        app = web.Application()
+        app = web.Application(client_max_size=_MAX_UPLOAD)
         app.router.add_get("/", self._index)
         app.router.add_post("/offer", self._offer)
+        app.router.add_post("/photo", self._photo)
         ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ssl_ctx.load_cert_chain(str(cert), str(key))
         self._runner = web.AppRunner(app)
@@ -136,6 +199,15 @@ class PhoneSource(CameraSource):
                 self._pcs.discard(pc)
                 await pc.close()
 
+        @pc.on("datachannel")
+        def _on_channel(channel) -> None:
+            if channel.label == "control":
+                self._control_channels.add(channel)
+
+                @channel.on("close")
+                def _on_close() -> None:
+                    self._control_channels.discard(channel)
+
         @pc.on("track")
         def _on_track(track) -> None:
             if track.kind == "video":
@@ -146,6 +218,19 @@ class PhoneSource(CameraSource):
         await pc.setLocalDescription(answer)
         return web.json_response({"sdp": pc.localDescription.sdp, "type": pc.localDescription.type})
 
+    async def _photo(self, request: web.Request) -> web.Response:
+        data = await request.read()
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return web.Response(status=400, text="decodifica foto fallita")
+        if self._awaiting.is_set():
+            self._still_holder["img"] = img          # risposta a una richiesta del Mac
+            self._still_ready.set()
+        else:
+            with self._pending_lock:                 # scatto manuale dal telefono
+                self._pending.append(img)
+        return web.Response(text="ok")
+
     async def _consume(self, track) -> None:
         while True:
             try:
@@ -155,6 +240,14 @@ class PhoneSource(CameraSource):
             img = frame.to_ndarray(format="bgr24")
             with self._lock:
                 self._latest = img
+
+    def _trigger_capture(self) -> None:
+        for ch in list(self._control_channels):
+            try:
+                if ch.readyState == "open":
+                    ch.send("capture")
+            except Exception:  # noqa: BLE001
+                pass
 
     async def _cleanup(self) -> None:
         for pc in list(self._pcs):
@@ -167,6 +260,22 @@ class PhoneSource(CameraSource):
     def read(self) -> np.ndarray | None:
         with self._lock:
             return None if self._latest is None else self._latest.copy()
+
+    def capture_still(self) -> np.ndarray | None:
+        """Chiede al telefono una foto full-res e la attende (fallback: frame video)."""
+        if not self._control_channels or self._loop is None:
+            return self.read()
+        self._still_holder.clear()
+        self._still_ready.clear()
+        self._awaiting.set()
+        self._loop.call_soon_threadsafe(self._trigger_capture)
+        got = self._still_ready.wait(timeout=8)
+        self._awaiting.clear()
+        return self._still_holder.get("img") if got else self.read()
+
+    def pop_pending_still(self) -> np.ndarray | None:
+        with self._pending_lock:
+            return self._pending.pop(0) if self._pending else None
 
     def close(self) -> None:
         if self._loop is not None and self._loop.is_running():
