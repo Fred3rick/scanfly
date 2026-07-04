@@ -8,7 +8,13 @@
       "Bash(./.venv/bin/python -m compileall -q app tests)",
       "Bash(QT_QPA_PLATFORM=offscreen ./.venv/bin/python -m pytest -q)",
       "Bash(timeout 30 ./.venv/bin/python \"/private/tmp/claude-501/-Users-federicogiurdanella-Desktop-scansionatore/a5f71f51-501e-4f89-9368-4513d3c994e1/scratchpad/drive_app.py\")",
-      "Bash(./.venv/bin/python \"/private/tmp/claude-501/-Users-federicogiurdanella-Desktop-scansionatore/a5f71f51-501e-4f89-9368-4513d3c994e1/scratchpad/drive_app.py\")"
+      "Bash(./.venv/bin/python \"/private/tmp/claude-501/-Users-federicogiurdanella-Desktop-scansionatore/a5f71f51-501e-4f89-9368-4513d3c994e1/scratchpad/drive_app.py\")",
+      "Bash(./.venv/bin/python -m pip install --only-binary=:all: --dry-run pyobjc-framework-AVFoundation)",
+      "Bash(./.venv/bin/python -m pip install --only-binary=:all: --dry-run aiohttp aiortc av segno cryptography httpx pyinstaller)",
+      "Bash(./.venv/bin/python -c \"import aiohttp, aiortc, av, segno, cryptography, httpx; import AVFoundation; print\\('import OK:', aiortc.__version__, 'av', av.__version__\\)\")",
+      "Bash(cd *)",
+      "Bash(git add *)",
+      "Bash(git commit -q -m ' *)"
     ]
   }
 }

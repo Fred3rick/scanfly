@@ -15,8 +15,11 @@ def _config_dir() -> Path:
 @dataclass
 class Settings:
     # Sorgente
-    source_kind: str = "webcam"  # 'webcam' | 'synthetic' (in futuro: 'phone', 'dslr')
+    source_kind: str = "webcam"  # 'webcam' | 'synthetic' | 'phone'
     webcam_index: int = 0
+    last_source_key: str = ""  # ultima sorgente scelta (per riselezionarla)
+    # Soprannomi personalizzati: chiave stabile del dispositivo -> nome scelto dall'utente
+    source_names: dict = field(default_factory=dict)
 
     # Rilevamento / auto-scatto
     auto_capture: bool = True

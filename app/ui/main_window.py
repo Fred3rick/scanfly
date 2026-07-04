@@ -12,12 +12,14 @@ from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -27,6 +29,7 @@ from app.export import images as export_images
 from app.export import pdf as export_pdf
 from app.pipeline.scanner import ScanPipeline
 from app.session.document import ScanSession
+from app.sources import discovery
 from app.sources.synthetic import SyntheticSource
 from app.sources.webcam import WebcamSource
 from app.ui.capture_thread import CaptureWorker
@@ -40,14 +43,6 @@ _ENHANCE_CHOICES = [
     ("Bianco e nero", "blackwhite"),
     ("Originale", "original"),
 ]
-_SOURCE_CHOICES = [
-    ("Sorgente di test", "synthetic", 0),
-    ("Webcam 0", "webcam", 0),
-    ("Webcam 1", "webcam", 1),
-    ("Webcam 2", "webcam", 2),
-]
-
-
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -67,8 +62,18 @@ class MainWindow(QMainWindow):
         self.preview = PreviewWidget()
 
         self.source_combo = QComboBox()
-        for label, _kind, _idx in _SOURCE_CHOICES:
-            self.source_combo.addItem(label)
+        self.source_combo.setMinimumWidth(220)
+        self._populate_sources()
+
+        self.refresh_btn = QToolButton()
+        self.refresh_btn.setText("⟳")
+        self.refresh_btn.setToolTip("Aggiorna l'elenco delle sorgenti")
+        self.refresh_btn.clicked.connect(self._populate_sources)
+
+        self.rename_btn = QToolButton()
+        self.rename_btn.setText("✎")
+        self.rename_btn.setToolTip("Rinomina la sorgente selezionata")
+        self.rename_btn.clicked.connect(self._rename_source)
 
         self.connect_btn = QPushButton("Collega")
         self.connect_btn.clicked.connect(self._toggle_connection)
@@ -91,6 +96,8 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Sorgente:"))
         controls.addWidget(self.source_combo)
+        controls.addWidget(self.refresh_btn)
+        controls.addWidget(self.rename_btn)
         controls.addWidget(self.connect_btn)
         controls.addSpacing(16)
         controls.addWidget(self.auto_check)
@@ -145,11 +152,57 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
     # -------------------------------------------------------------- sorgente
+    def _display_name(self, device) -> str:
+        """Soprannome scelto dall'utente, altrimenti il nome reale del dispositivo."""
+        return self.settings.source_names.get(device.key, device.name)
+
+    def _populate_sources(self) -> None:
+        """(Ri)costruisce il menu sorgente dai dispositivi attualmente collegati."""
+        current = self.source_combo.currentData()
+        wanted_key = current.key if current is not None else (self.settings.last_source_key or None)
+
+        self.source_combo.blockSignals(True)
+        self.source_combo.clear()
+        for dev in discovery.list_sources():
+            self.source_combo.addItem(self._display_name(dev), dev)
+            i = self.source_combo.count() - 1
+            tip = (
+                f"{dev.name} · indice {dev.index}"
+                if dev.kind == "webcam"
+                else "Pagina finta per provare senza fotocamera"
+            )
+            self.source_combo.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
+        # Ripristina la selezione precedente se il dispositivo e' ancora presente.
+        if wanted_key is not None:
+            for i in range(self.source_combo.count()):
+                if self.source_combo.itemData(i).key == wanted_key:
+                    self.source_combo.setCurrentIndex(i)
+                    break
+        self.source_combo.blockSignals(False)
+
+    def _rename_source(self) -> None:
+        dev = self.source_combo.currentData()
+        if dev is None:
+            return
+        text, ok = QInputDialog.getText(
+            self, "Rinomina sorgente", f"Nuovo nome per «{dev.name}»:", text=self._display_name(dev)
+        )
+        if not ok:
+            return
+        text = text.strip()
+        if text and text != dev.name:
+            self.settings.source_names[dev.key] = text
+        else:  # nome vuoto o uguale al reale -> torna al nome di default
+            self.settings.source_names.pop(dev.key, None)
+        self.settings.save()
+        self._populate_sources()
+
     def _current_source(self):
-        label, kind, idx = _SOURCE_CHOICES[self.source_combo.currentIndex()]
-        if kind == "synthetic":
+        dev = self.source_combo.currentData()
+        if dev is None or dev.kind == "synthetic":
             return SyntheticSource()
-        return WebcamSource(index=idx, width=1920, height=1080)
+        self.settings.last_source_key = dev.key
+        return WebcamSource(index=dev.index, width=1920, height=1080, name=self._display_name(dev))
 
     def _toggle_connection(self) -> None:
         if self.worker is not None:

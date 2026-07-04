@@ -12,11 +12,11 @@ from app.sources.base import CameraSource
 
 
 class WebcamSource(CameraSource):
-    def __init__(self, index: int = 0, width: int = 1920, height: int = 1080):
+    def __init__(self, index: int = 0, width: int = 1920, height: int = 1080, name: str | None = None):
         self.index = index
         self.width = width
         self.height = height
-        self.name = f"Webcam {index}"
+        self.name = name or f"Webcam {index}"
         self._cap: cv2.VideoCapture | None = None
 
     def open(self) -> None:
