@@ -32,11 +32,12 @@ def test_synthetic_autocapture_and_export(tmp_path):
 
     assert captured is not None, "l'auto-scatto non e' avvenuto entro il timeout"
     assert captured.cropped, "il bordo del documento non e' stato ritagliato"
+    assert len(captured.images) == 1
 
     # Export end-to-end
     session = ScanSession()
-    session.add(captured.image)
-    session.add(captured.image)
+    session.add(captured.images[0])
+    session.add(captured.images[0])
 
     pdf_path = tmp_path / "scansione.pdf"
     export_pdf.save_pdf(session.pages, pdf_path, dpi=150)

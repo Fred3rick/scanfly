@@ -82,6 +82,11 @@ class MainWindow(QMainWindow):
         self.auto_check.setChecked(self.settings.auto_capture)
         self.auto_check.toggled.connect(self._on_auto_toggled)
 
+        self.book_check = QCheckBox("Modalità libro")
+        self.book_check.setToolTip("Divide automaticamente la doppia pagina del libro in due")
+        self.book_check.setChecked(self.settings.book_mode)
+        self.book_check.toggled.connect(self._on_book_toggled)
+
         self.capture_btn = QPushButton("Scatta ora")
         self.capture_btn.clicked.connect(self._manual_capture)
         self.capture_btn.setEnabled(False)
@@ -101,6 +106,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.connect_btn)
         controls.addSpacing(16)
         controls.addWidget(self.auto_check)
+        controls.addWidget(self.book_check)
         controls.addWidget(self.capture_btn)
         controls.addSpacing(16)
         controls.addWidget(QLabel("Resa:"))
@@ -214,12 +220,13 @@ class MainWindow(QMainWindow):
         # Aggiorna le impostazioni dalla UI prima di costruire la pipeline.
         self.settings.enhance_mode = self.enhance_combo.currentData()
         self.settings.auto_capture = self.auto_check.isChecked()
+        self.settings.book_mode = self.book_check.isChecked()
 
         source = self._current_source()
         self.pipeline = ScanPipeline(self.settings)
         self.worker = CaptureWorker(source, self.pipeline)
         self.worker.frame_ready.connect(self._on_frame_ready)
-        self.worker.page_captured.connect(self._on_page_captured)
+        self.worker.pages_captured.connect(self._on_pages_captured)
         self.worker.error.connect(self._on_error)
         self.worker.start()
 
@@ -243,7 +250,7 @@ class MainWindow(QMainWindow):
     def _on_frame_ready(self, frame, overlay) -> None:
         self.preview.set_frame(frame, overlay)
 
-    def _on_page_captured(self, image, sharp: bool, score: float, is_auto: bool) -> None:
+    def _on_pages_captured(self, images, sharp: bool, score: float, is_auto: bool) -> None:
         if is_auto and not sharp:
             # Scatto automatico mosso: scarta e riprova.
             self.statusBar().showMessage(f"Scatto mosso (nitidezza {score:.0f}), riprovo…")
@@ -251,16 +258,23 @@ class MainWindow(QMainWindow):
                 self.pipeline.reset()
             return
 
-        page = self.session.add(image)
-        item = QListWidgetItem(QIcon(bgr_to_thumbnail(page.image)), f"Pagina {len(self.session)}")
-        self.thumbs.addItem(item)
-        self.thumbs.setCurrentItem(item)
+        for image in images:
+            page = self.session.add(image)
+            item = QListWidgetItem(QIcon(bgr_to_thumbnail(page.image)), f"Pagina {len(self.session)}")
+            self.thumbs.addItem(item)
+            self.thumbs.setCurrentItem(item)
         self.count_label.setText(f"Pagine: {len(self.session)}")
         QApplication.beep()
-        msg = f"Pagina {len(self.session)} acquisita."
+        added = f"{len(images)} pagine acquisite" if len(images) > 1 else "Pagina acquisita"
+        msg = f"{added} (totale {len(self.session)})."
         if not sharp:
-            msg += f" (nitidezza bassa: {score:.0f})"
+            msg += f" Nitidezza bassa: {score:.0f}."
         self.statusBar().showMessage(msg)
+
+    def _on_book_toggled(self, on: bool) -> None:
+        self.settings.book_mode = on
+        if self.worker is not None:
+            self.worker.set_book(on)
 
     def _on_error(self, message: str) -> None:
         QMessageBox.warning(self, "Errore sorgente", message)

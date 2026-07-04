@@ -11,6 +11,7 @@ import numpy as np
 
 from app.config.settings import Settings
 from app.pipeline.blur import is_sharp
+from app.pipeline.book import split_two_pages
 from app.pipeline.detector import DocumentDetection, DocumentDetector
 from app.pipeline.enhance import enhance
 from app.pipeline.geometry import four_point_transform
@@ -19,7 +20,7 @@ from app.pipeline.stability import StabilityState, StabilityTracker
 
 @dataclass
 class CaptureResult:
-    image: np.ndarray  # pagina finale (raddrizzata + migliorata)
+    images: list[np.ndarray]  # una pagina, o due in modalita' libro
     sharp: bool
     sharpness: float
     cropped: bool  # True se e' stato trovato e ritagliato un bordo
@@ -40,12 +41,13 @@ class ScanPipeline:
         state = self.tracker.update(detection, frame.shape, now)
         return detection, state
 
-    def capture(self, still: np.ndarray) -> CaptureResult:
-        """Elabora uno scatto full-res in una pagina finale.
+    def capture(self, still: np.ndarray, book_mode: bool = False) -> CaptureResult:
+        """Elabora uno scatto full-res in una o due pagine finali.
 
         Ri-rileva il bordo sull'immagine di scatto (robusto anche se la
         risoluzione dello scatto differisce dall'anteprima); se non trova un
-        bordo valido usa il frame intero.
+        bordo valido usa il frame intero. In modalita' libro divide la doppia
+        pagina e migliora ogni meta' separatamente.
         """
         detection = self.detector.detect(still)
         if detection.found and detection.quad is not None:
@@ -56,8 +58,9 @@ class ScanPipeline:
             cropped = False
 
         sharp, score = is_sharp(warped, self.settings.blur_threshold)
-        final = enhance(warped, self.settings.enhance_mode)
-        return CaptureResult(image=final, sharp=sharp, sharpness=score, cropped=cropped)
+        parts = split_two_pages(warped) if book_mode else [warped]
+        images = [enhance(p, self.settings.enhance_mode) for p in parts]
+        return CaptureResult(images=images, sharp=sharp, sharpness=score, cropped=cropped)
 
     def reset(self) -> None:
         self.tracker.reset()

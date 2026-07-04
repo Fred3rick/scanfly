@@ -14,8 +14,8 @@ from app.sources.base import CameraSource
 
 
 class CaptureWorker(QThread):
-    frame_ready = Signal(object, object)              # (frame_bgr, overlay: dict)
-    page_captured = Signal(object, bool, float, bool)  # (final_bgr, sharp, sharpness, is_auto)
+    frame_ready = Signal(object, object)               # (frame_bgr, overlay: dict)
+    pages_captured = Signal(object, bool, float, bool)  # (list[bgr], sharp, sharpness, is_auto)
     error = Signal(str)
 
     def __init__(self, source: CameraSource, pipeline: ScanPipeline):
@@ -24,11 +24,15 @@ class CaptureWorker(QThread):
         self.pipeline = pipeline
         self._stop = False
         self._auto = pipeline.settings.auto_capture
+        self._book = pipeline.settings.book_mode
         self._manual_request = False
         self._mutex = QMutex()
 
     def set_auto(self, on: bool) -> None:
         self._auto = on
+
+    def set_book(self, on: bool) -> None:
+        self._book = on
 
     def request_manual(self) -> None:
         self._mutex.lock()
@@ -70,9 +74,9 @@ class CaptureWorker(QThread):
             if manual or (self._auto and state.should_capture):
                 still = self.source.capture_still()
                 if still is not None:
-                    result = self.pipeline.capture(still)
+                    result = self.pipeline.capture(still, book_mode=self._book)
                     # is_auto=False per lo scatto manuale: non va scartato per nitidezza.
-                    self.page_captured.emit(result.image, result.sharp, result.sharpness, not manual)
+                    self.pages_captured.emit(result.images, result.sharp, result.sharpness, not manual)
             self.msleep(8)
 
         self.source.close()

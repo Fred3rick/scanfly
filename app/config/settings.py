@@ -30,6 +30,7 @@ class Settings:
     # Qualita'
     blur_threshold: float = 60.0
     enhance_mode: str = "auto"  # vedi app.pipeline.enhance.MODES
+    book_mode: bool = False     # divide la doppia pagina del libro in due
 
     # OCR (Fase 7)
     ocr_enabled: bool = False
