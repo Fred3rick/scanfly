@@ -67,6 +67,22 @@ libro aperto in due pagine.
 - **La webcam non parte**: concedi il permesso Fotocamera all'app da cui lanci e
   rilancia.
 
+## Creare l'app portable (.app)
+
+```bash
+./packaging/build_macos.sh
+```
+Produce **dist/Scansionatore.app**: una cartella-bundle autosufficiente (nessuna
+dipendenza di sistema). Puoi copiarla dove vuoi e avviarla con doppio clic.
+La prima volta macOS potrebbe chiedere conferma per un'app non firmata
+(clic destro → Apri) e i permessi Fotocamera / Rete locale.
+
+Verifica rapida del bundle (auto-test headless):
+```bash
+SCANSIONATORE_SELFTEST=1 dist/Scansionatore.app/Contents/MacOS/Scansionatore
+# stampa SELFTEST_OK se tutto e' a posto
+```
+
 ## Test
 
 ```bash
